@@ -26,9 +26,11 @@ Add the following dependencies to your `Cargo.toml`:
 
 ```toml
 [dependencies]
+bytes = "1"
 object_store = "0.14.2"
 object_store_opendal = "0.61"
 opendal = { version = "0.60", features = ["services-s3"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 ```
 
 Build `OpendalStore` via `opendal::Operator`:
@@ -40,21 +42,15 @@ use bytes::Bytes;
 use object_store::path::Path;
 use object_store::ObjectStoreExt;
 use object_store_opendal::OpendalStore;
+use opendal::Operator;
 use opendal::services::S3;
-use opendal::{Builder, Operator};
 
 #[tokio::main]
 async fn main() {
-    let builder = S3::from_map(
-        vec![
-            ("access_key".to_string(), "my_access_key".to_string()),
-            ("secret_key".to_string(), "my_secret_key".to_string()),
-            ("endpoint".to_string(), "my_endpoint".to_string()),
-            ("region".to_string(), "my_region".to_string()),
-        ]
-        .into_iter()
-        .collect(),
-    ).unwrap();
+    // Credentials are loaded from the standard AWS environment or profile chain.
+    let builder = S3::default()
+        .bucket("example-bucket")
+        .region("us-east-1");
 
     // Create a new operator
     let operator = Operator::new(builder).unwrap();

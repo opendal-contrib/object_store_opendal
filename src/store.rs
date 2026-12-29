@@ -129,19 +129,17 @@ fn format_read_range(range: Option<&GetRange>, size: u64) -> opendal::Result<Ran
 ///
 /// use bytes::Bytes;
 /// use object_store::path::Path;
-/// use object_store::ObjectStore;
 /// use object_store::ObjectStoreExt;
 /// use object_store_opendal::OpendalStore;
+/// use opendal::Operator;
 /// use opendal::services::S3;
-/// use opendal::{Builder, Operator};
 ///
 /// #[tokio::main]
 /// async fn main() {
-///    let builder = S3::default()
-///     .access_key_id("my_access_key")
-///     .secret_access_key("my_secret_key")
-///     .endpoint("my_endpoint")
-///     .region("my_region");
+///     // Credentials are loaded from the standard AWS environment or profile chain.
+///     let builder = S3::default()
+///         .bucket("example-bucket")
+///         .region("us-east-1");
 ///
 ///     // Create a new operator
 ///     let operator = Operator::new(builder).unwrap();

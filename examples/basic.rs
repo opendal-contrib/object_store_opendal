@@ -29,12 +29,10 @@ use object_store_opendal::OpendalStore;
 #[cfg(feature = "services-s3")]
 #[tokio::main]
 async fn main() {
-    let builder = AmazonS3Builder::default()
-        .with_bucket_name("my_bucket")
-        .with_region("my_region")
-        .with_endpoint("my_endpoint")
-        .with_access_key_id("my_access_key")
-        .with_secret_access_key("my_secret_access_key");
+    // Credentials are loaded from the standard AWS environment or profile chain.
+    let builder = AmazonS3Builder::from_env()
+        .with_bucket_name("example-bucket")
+        .with_region("us-east-1");
     let s3_store = OpendalStore::new_amazon_s3(builder).unwrap();
 
     let path = ObjectStorePath::from("data/nested/test.txt");
