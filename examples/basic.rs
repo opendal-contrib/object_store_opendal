@@ -18,33 +18,40 @@
 #[cfg(feature = "services-s3")]
 use bytes::Bytes;
 #[cfg(feature = "services-s3")]
-use object_store::ObjectStoreExt;
-#[cfg(feature = "services-s3")]
 use object_store::aws::AmazonS3Builder;
 #[cfg(feature = "services-s3")]
 use object_store::path::Path as ObjectStorePath;
+#[cfg(feature = "services-s3")]
+use object_store::{ObjectStore, ObjectStoreExt, PutMode};
 #[cfg(feature = "services-s3")]
 use object_store_opendal::OpendalStore;
 
 #[cfg(feature = "services-s3")]
 #[tokio::main]
-async fn main() {
-    let builder = AmazonS3Builder::default()
-        .with_bucket_name("my_bucket")
-        .with_region("my_region")
-        .with_endpoint("my_endpoint")
-        .with_access_key_id("my_access_key")
-        .with_secret_access_key("my_secret_access_key");
-    let s3_store = OpendalStore::new_amazon_s3(builder).unwrap();
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let bucket = std::env::var("EXAMPLE_BUCKET")
+        .expect("set EXAMPLE_BUCKET to an existing bucket you control");
+    let region =
+        std::env::var("EXAMPLE_REGION").expect("set EXAMPLE_REGION to the bucket's region");
+
+    // Credentials are loaded from the standard AWS environment or profile chain.
+    let builder = AmazonS3Builder::from_env()
+        .with_bucket_name(bucket)
+        .with_region(region);
+    let s3_store = OpendalStore::new_amazon_s3(builder)?;
 
     let path = ObjectStorePath::from("data/nested/test.txt");
     let bytes = Bytes::from_static(b"hello, world! I am nested.");
 
-    s3_store.put(&path, bytes.clone().into()).await.unwrap();
+    // Fail instead of overwriting an existing object, and stop before reading.
+    s3_store
+        .put_opts(&path, bytes.clone().into(), PutMode::Create.into())
+        .await?;
 
-    let content = s3_store.get(&path).await.unwrap().bytes().await.unwrap();
+    let content = s3_store.get(&path).await?.bytes().await?;
 
     assert_eq!(content, bytes);
+    Ok(())
 }
 
 #[cfg(not(feature = "services-s3"))]
