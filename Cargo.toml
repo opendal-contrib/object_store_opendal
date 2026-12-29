@@ -16,14 +16,13 @@
 # under the License.
 
 [package]
-description = "object_store Integration for Apache OpenDAL"
+description = "Community-supported object_store implementation for Apache OpenDAL"
 name = "object_store_opendal"
 
-authors = ["Apache OpenDAL <dev@opendal.apache.org>"]
 edition = "2024"
-homepage = "https://opendal.apache.org/"
+homepage = "https://github.com/opendal-contrib/object_store_opendal"
 license = "Apache-2.0"
-repository = "https://github.com/apache/opendal"
+repository = "https://github.com/opendal-contrib/object_store_opendal"
 rust-version = "1.95"
 version = "0.61.0"
 
@@ -45,7 +44,7 @@ bytes = "1"
 chrono = { version = "0.4.42", features = ["std", "clock"] }
 futures = "0.3"
 object_store = "0.14.2"
-opendal = { version = "0.60.0", path = "../../rust/opendal", default-features = false, features = [
+opendal = { version = "0.60.0", default-features = false, features = [
   "auto-simulate",
 ] }
 pin-project = "1.1"
@@ -55,7 +54,7 @@ tokio = { version = "1", default-features = false }
 [dev-dependencies]
 anyhow = "1.0.86"
 libtest-mimic = "0.8.1"
-opendal = { version = "0.60.0", path = "../../rust/opendal", features = [
+opendal = { version = "0.60.0", features = [
   "services-fs",
   "services-memory",
   "services-s3",

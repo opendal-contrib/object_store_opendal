@@ -1,41 +1,34 @@
-# Apache OpenDAL™ object_store integration
+# object_store_opendal
 
-[![Build Status]][actions] [![Latest Version]][crates.io] [![Crate Downloads]][crates.io] [![chat]][discord]
+[![CI](https://github.com/opendal-contrib/object_store_opendal/actions/workflows/ci.yml/badge.svg)](https://github.com/opendal-contrib/object_store_opendal/actions/workflows/ci.yml)
+[![Latest Version](https://img.shields.io/crates/v/object_store_opendal.svg)](https://crates.io/crates/object_store_opendal)
+[![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 
-[build status]: https://img.shields.io/github/actions/workflow/status/apache/opendal/ci_integration_object_store.yml?branch=main
-[actions]: https://github.com/apache/opendal/actions?query=branch%3Amain
-[latest version]: https://img.shields.io/crates/v/object_store_opendal.svg
-[crates.io]: https://crates.io/crates/object_store_opendal
-[crate downloads]: https://img.shields.io/crates/d/object_store_opendal.svg
-[chat]: https://img.shields.io/discord/1081052318650339399
-[discord]: https://opendal.apache.org/discord
+`object_store_opendal` is an [`object_store`](https://crates.io/crates/object_store) implementation using [Apache OpenDAL™](https://opendal.apache.org/) (community-supported).
 
-`object_store_opendal` is an [`object_store`](https://crates.io/crates/object_store) implementation using [`opendal`](https://github.com/apache/opendal).
+> **Note:** This project is maintained by members of the Apache OpenDAL™ community as a community-supported integration under `opendal-contrib`. It is developed and released independently outside the Apache Software Foundation (ASF) release process. Apache OpenDAL, OpenDAL, and Apache are trademarks of the Apache Software Foundation.
 
-This crate can help you to access 30 more storage services with the same object_store API.
-
+This crate can help you to access 30 more storage services with the same `object_store` API.
 
 ## Useful Links
 
-- Documentation: [release](https://docs.rs/object_store_opendal/) | [dev](https://opendal.apache.org/docs/integrations/object_store/target/doc/object_store_opendal/)
+- Repository: https://github.com/opendal-contrib/object_store_opendal
+- Documentation: https://docs.rs/object_store_opendal/
+- Crates.io: https://crates.io/crates/object_store_opendal
 
 ## Examples
 
-`opendal_store_opendal` depends on the `opendal` crate. Please make sure to always use the latest versions of both.
+`object_store_opendal` 0.61 depends on the released [`opendal`](https://crates.io/crates/opendal) 0.60 crate. Applications that construct an `opendal::Operator` should depend on `opendal` 0.60 so both crates share the same `Operator` type.
 
-latest `object_store_opendal` ![Crate](https://img.shields.io/crates/v/object_store_opendal.svg)
+### 1. using `object_store` API to access S3
 
-latest `opendal` ![Crate](https://img.shields.io/crates/v/opendal.svg)
-
-### 1. using `object_store` API to access S3 
-
-Add the following dependencies to your `Cargo.toml` with correct version:
+Add the following dependencies to your `Cargo.toml`:
 
 ```toml
 [dependencies]
 object_store = "0.14.2"
-object_store_opendal =  "xxx"   # see the latest version above
-opendal = { version = "xxx", features = ["services-s3"] }  # see the latest version above
+object_store_opendal = "0.61"
+opendal = { version = "0.60", features = ["services-s3"] }
 ```
 
 Build `OpendalStore` via `opendal::Operator`:
@@ -136,8 +129,8 @@ backend listing starts at the operator root.
 `OpendalStore` coalesces ranges separated by up to 1 MiB by default, matching
 `object_store::OBJECT_STORE_COALESCE_DEFAULT`. Workloads that need to limit
 over-fetching can configure the gap when constructing the store. `get_ranges`
-applies it to each `Reader::fetch_with` call, including retries with ranges
-clipped to the file size.
+applies it to each `Reader::fetch` call, including retries with ranges clipped
+to the file size.
 
 ```rust
 let object_store = OpendalStore::new(operator).with_get_ranges_gap(0);
@@ -283,14 +276,21 @@ To build with `wasm32-unknown-unknown` target, you need to enable the `send_wrap
 cargo build --target wasm32-unknown-unknown --features send_wrapper
 ```
 
-## Branding
+## Development and Testing
 
-The first and most prominent mentions must use the full form: **Apache OpenDAL™** of the name for any individual usage (webpage, handout, slides, etc.) Depending on the context and writing style, you should use the full form of the name sufficiently often to ensure that readers clearly understand the association of both the OpenDAL project and the OpenDAL software product to the ASF as the parent organization.
+Run the standalone checks locally:
 
-For more details, see the [Apache Product Name Usage Guide](https://www.apache.org/foundation/marks/guide).
+```sh
+cargo fmt --all -- --check
+cargo clippy --all-targets --all-features -- -D warnings
+cargo test --all-features
+RUSTDOCFLAGS="-D warnings" cargo doc --lib --no-deps --all-features
+```
+
+The behavior tests in `tests/behavior` use the OpenDAL testkit environment variables. The filesystem job sets `OPENDAL_TEST=fs` and `OPENDAL_FS_ROOT`; the S3 job runs against a job-local S3-compatible fixture with `OPENDAL_TEST=s3` and the `OPENDAL_S3_*` variables. See [`.github/workflows/ci.yml`](.github/workflows/ci.yml) for the exact configuration.
 
 ## License and Trademarks
 
-Licensed under the Apache License, Version 2.0: http://www.apache.org/licenses/LICENSE-2.0
+Licensed under the Apache License, Version 2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
 
 Apache OpenDAL, OpenDAL, and Apache are either registered trademarks or trademarks of the Apache Software Foundation.

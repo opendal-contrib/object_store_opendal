@@ -1,0 +1,182 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+#   http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License.
+
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Check (${{ matrix.toolchain }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        toolchain: ["1.95", "stable"]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Rust ${{ matrix.toolchain }}
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ matrix.toolchain }}
+          components: rustfmt, clippy
+
+      - name: Cache cargo registry
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+          key: ${{ runner.os }}-cargo-${{ hashFiles('Cargo.toml') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-
+
+      - name: Check formatting
+        if: matrix.toolchain == 'stable'
+        run: cargo fmt --all -- --check
+
+      - name: Clippy
+        run: cargo clippy --all-targets --all-features -- -D warnings
+
+      - name: Test
+        run: cargo test --all-features
+
+      - name: Check docs
+        if: matrix.toolchain == 'stable'
+        env:
+          RUSTDOCFLAGS: >-
+            -D rustdoc::broken_intra_doc_links
+            -D rustdoc::invalid_rust_codeblocks
+            -D rustdoc::bare_urls
+            -D warnings
+        run: cargo doc --lib --no-deps --all-features
+
+  behavior-fs:
+    name: Behavior Tests (fs)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo registry
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+          key: ${{ runner.os }}-cargo-${{ hashFiles('Cargo.toml') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-
+
+      - name: Run filesystem behavior tests
+        env:
+          OPENDAL_TEST: fs
+          OPENDAL_FS_ROOT: ${{ runner.temp }}/opendal-fs/
+        run: |
+          set -euo pipefail
+          mkdir -p "$OPENDAL_FS_ROOT"
+          cargo test --test behavior 2>&1 | tee behavior-fs.log
+          grep -Eq 'test result: ok\. [1-9][0-9]* passed' behavior-fs.log
+
+  behavior-s3:
+    name: Behavior Tests (s3)
+    runs-on: ubuntu-latest
+    env:
+      S3_FIXTURE_CONTAINER: object-store-opendal-s3-${{ github.run_id }}-${{ github.run_attempt }}
+      S3_FIXTURE_IMAGE: docker.io/pgsty/silo:RELEASE.2026-12-16T00-00-00Z@sha256:e4c99e238f95c277084ff4ea3d1767cda5cd53739d1405d86f5bb6cfa5022d8f
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo registry
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+          key: ${{ runner.os }}-cargo-${{ hashFiles('Cargo.toml') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-
+
+      - name: Start local S3-compatible fixture
+        run: |
+          set -euo pipefail
+          docker run -d \
+            --name "$S3_FIXTURE_CONTAINER" \
+            --publish 127.0.0.1:9000:9000 \
+            --env MINIO_ROOT_USER=minioadmin \
+            --env MINIO_ROOT_PASSWORD=minioadmin \
+            "$S3_FIXTURE_IMAGE" server /data
+          for _ in $(seq 1 60); do
+            if docker exec "$S3_FIXTURE_CONTAINER" silo healthcheck ready >/dev/null 2>&1; then
+              break
+            fi
+            sleep 1
+          done
+          if ! docker exec "$S3_FIXTURE_CONTAINER" silo healthcheck ready; then
+            docker logs "$S3_FIXTURE_CONTAINER"
+            exit 1
+          fi
+          curl -fsS --retry 10 --retry-connrefused --retry-delay 1 \
+            --aws-sigv4 "aws:amz:us-east-1:s3" \
+            --user "minioadmin:minioadmin" \
+            -X PUT "http://127.0.0.1:9000/test"
+
+      - name: Run S3 behavior tests
+        env:
+          OPENDAL_TEST: s3
+          OPENDAL_S3_BUCKET: test
+          OPENDAL_S3_ENDPOINT: http://127.0.0.1:9000
+          OPENDAL_S3_ACCESS_KEY_ID: minioadmin
+          OPENDAL_S3_SECRET_ACCESS_KEY: minioadmin
+          OPENDAL_S3_REGION: us-east-1
+          OPENDAL_TEST_CAPABILITY_OVERRIDES: >-
+            stat_with_version=false,read_with_version=false,delete_with_version=false,list_with_versions=false,list_with_deleted=false,copy_with_source_version=false,restore=false,restore_with_version=false,restore_with_if_not_exists=false,write_can_append=false,delete_with_if_match=false,file_and_dir_coexist=false
+        run: |
+          set -euo pipefail
+          cargo test --test behavior 2>&1 | tee behavior-s3.log
+          grep -Eq 'test result: ok\. [1-9][0-9]* passed' behavior-s3.log
+
+      - name: Show S3 fixture logs on failure
+        if: failure()
+        run: docker logs "$S3_FIXTURE_CONTAINER" || true
+
+      - name: Stop S3 fixture
+        if: always()
+        run: docker rm -f "$S3_FIXTURE_CONTAINER" || true

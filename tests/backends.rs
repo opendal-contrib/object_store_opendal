@@ -54,11 +54,9 @@ use opendal::layers::CapabilityOverrideLayer;
 use opendal::raw::oio::{self, Write as _};
 use opendal::raw::{
     Layer, OpCopy, OpCreateDir, OpDelete, OpList, OpPresign, OpRead, OpRename, OpStat, OpWrite,
-    RpCreateDir, RpPresign, RpRead, RpRename, RpStat, Service, ServiceInfo, Servicer,
+    RpCreateDir, RpPresign, RpRead, RpRename, RpStat, Service, ServiceInfo, Servicer, Timestamp,
 };
-use opendal::{
-    Buffer, BytesRange, Capability, Error, ErrorKind, MetadataBuilder, Operator, Timestamp,
-};
+use opendal::{Buffer, BytesRange, Capability, Error, ErrorKind, MetadataBuilder, Operator};
 use tempfile::TempDir;
 
 const TEST_TIMEOUT: Duration = Duration::from_secs(5);

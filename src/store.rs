@@ -94,14 +94,15 @@ fn format_object_attributes(meta: &opendal::Metadata) -> Attributes {
 }
 
 fn format_reader_options(options: &GetOptions, content_length_hint: Option<u64>) -> ReaderOptions {
-    let mut opts = ReaderOptions::default();
-    opts.version = options.version.clone();
-    opts.if_match = options.if_match.clone();
-    opts.if_none_match = options.if_none_match.clone();
-    opts.if_modified_since = options.if_modified_since.and_then(datetime_to_timestamp);
-    opts.if_unmodified_since = options.if_unmodified_since.and_then(datetime_to_timestamp);
-    opts.content_length_hint = content_length_hint;
-    opts
+    ReaderOptions {
+        version: options.version.clone(),
+        if_match: options.if_match.clone(),
+        if_none_match: options.if_none_match.clone(),
+        if_modified_since: options.if_modified_since.and_then(datetime_to_timestamp),
+        if_unmodified_since: options.if_unmodified_since.and_then(datetime_to_timestamp),
+        content_length_hint,
+        ..Default::default()
+    }
 }
 
 fn format_read_range(range: Option<&GetRange>, size: u64) -> opendal::Result<Range<u64>> {
@@ -351,8 +352,10 @@ impl OpendalStore {
                     // Use the current metadata to identify the failed condition
                     // when the caller supplied both classes.
                     let raw_location = percent_decode_path(location.as_ref());
-                    let mut stat_options = StatOptions::default();
-                    stat_options.version = options.version.clone();
+                    let stat_options = StatOptions {
+                        version: options.version.clone(),
+                        ..Default::default()
+                    };
                     self.inner
                         .stat_options(&raw_location, stat_options)
                         .into_send()
@@ -492,24 +495,26 @@ impl OpendalStore {
         let capability = self.info.capability();
         // Forward only preconditions supported natively by stat; evaluate any
         // remaining preconditions locally against the fetched metadata.
-        let mut stat_options = StatOptions::default();
-        stat_options.version = options.version.clone();
-        stat_options.if_match = capability
-            .stat_with_if_match()
-            .then(|| options.if_match.clone())
-            .flatten();
-        stat_options.if_none_match = capability
-            .stat_with_if_none_match()
-            .then(|| options.if_none_match.clone())
-            .flatten();
-        stat_options.if_modified_since = capability
-            .stat_with_if_modified_since()
-            .then(|| options.if_modified_since.and_then(datetime_to_timestamp))
-            .flatten();
-        stat_options.if_unmodified_since = capability
-            .stat_with_if_unmodified_since()
-            .then(|| options.if_unmodified_since.and_then(datetime_to_timestamp))
-            .flatten();
+        let stat_options = StatOptions {
+            version: options.version.clone(),
+            if_match: capability
+                .stat_with_if_match()
+                .then(|| options.if_match.clone())
+                .flatten(),
+            if_none_match: capability
+                .stat_with_if_none_match()
+                .then(|| options.if_none_match.clone())
+                .flatten(),
+            if_modified_since: capability
+                .stat_with_if_modified_since()
+                .then(|| options.if_modified_since.and_then(datetime_to_timestamp))
+                .flatten(),
+            if_unmodified_since: capability
+                .stat_with_if_unmodified_since()
+                .then(|| options.if_unmodified_since.and_then(datetime_to_timestamp))
+                .flatten(),
+            ..Default::default()
+        };
         let check_locally = (options.if_match.is_some() && stat_options.if_match.is_none())
             || (options.if_none_match.is_some() && stat_options.if_none_match.is_none())
             || (options.if_modified_since.is_some() && stat_options.if_modified_since.is_none())
@@ -555,25 +560,27 @@ impl OpendalStore {
             });
         }
 
-        let mut reader_options = ReaderOptions::default();
-        reader_options.version = options.version.clone();
-        reader_options.if_match = capability
-            .read_with_if_match()
-            .then(|| options.if_match.clone())
-            .flatten();
-        reader_options.if_none_match = capability
-            .read_with_if_none_match()
-            .then(|| options.if_none_match.clone())
-            .flatten();
-        reader_options.if_modified_since = capability
-            .read_with_if_modified_since()
-            .then(|| options.if_modified_since.and_then(datetime_to_timestamp))
-            .flatten();
-        reader_options.if_unmodified_since = capability
-            .read_with_if_unmodified_since()
-            .then(|| options.if_unmodified_since.and_then(datetime_to_timestamp))
-            .flatten();
-        reader_options.content_length_hint = Some(meta.size);
+        let reader_options = ReaderOptions {
+            version: options.version.clone(),
+            if_match: capability
+                .read_with_if_match()
+                .then(|| options.if_match.clone())
+                .flatten(),
+            if_none_match: capability
+                .read_with_if_none_match()
+                .then(|| options.if_none_match.clone())
+                .flatten(),
+            if_modified_since: capability
+                .read_with_if_modified_since()
+                .then(|| options.if_modified_since.and_then(datetime_to_timestamp))
+                .flatten(),
+            if_unmodified_since: capability
+                .read_with_if_unmodified_since()
+                .then(|| options.if_unmodified_since.and_then(datetime_to_timestamp))
+                .flatten(),
+            content_length_hint: Some(meta.size),
+            ..Default::default()
+        };
         let reader = self
             .inner
             .reader_options(raw_location, reader_options)
@@ -808,9 +815,11 @@ impl ObjectStore for OpendalStore {
         location: &Path,
         opts: PutMultipartOptions,
     ) -> object_store::Result<Box<dyn MultipartUpload>> {
-        let mut options = opendal::options::WriteOptions::default();
-        options.concurrent = self.multipart_concurrency;
-        options.chunk = self.multipart_chunk_size;
+        let mut options = opendal::options::WriteOptions {
+            concurrent: self.multipart_concurrency,
+            chunk: self.multipart_chunk_size,
+            ..Default::default()
+        };
 
         // Collect user metadata separately to handle multiple entries
         let mut user_metadata = HashMap::new();
@@ -915,6 +924,7 @@ impl ObjectStore for OpendalStore {
             .inner
             .reader_with(&raw_location)
             .concurrent(DEFAULT_CONCURRENT)
+            .gap(self.get_ranges_gap)
             .into_send()
             .await
             .map_err(|err| format_object_store_error(err, location.as_ref()))?;
@@ -922,12 +932,7 @@ impl ObjectStore for OpendalStore {
         // Avoid a stat for normal ranges. An over-EOF fetch can fail either
         // range validation or OpenDAL's short-read check, so normalize and
         // retry only when the object size changes the requested ranges.
-        let buffers = match reader
-            .fetch_with(ranges.to_vec())
-            .gap(self.get_ranges_gap)
-            .into_send()
-            .await
-        {
+        let buffers = match reader.fetch(ranges.to_vec()).into_send().await {
             Ok(buffers) => buffers,
             Err(err)
                 if matches!(
@@ -958,8 +963,7 @@ impl ObjectStore for OpendalStore {
                     return Err(format_object_store_error(err, location.as_ref()));
                 }
                 reader
-                    .fetch_with(normalized_ranges)
-                    .gap(self.get_ranges_gap)
+                    .fetch(normalized_ranges)
                     .into_send()
                     .await
                     .map_err(|err| format_object_store_error(err, location.as_ref()))?
