@@ -1050,18 +1050,21 @@ impl ObjectStore for OpendalStore {
                 .try_filter(move |(location, _, metadata)| {
                     futures::future::ready(!metadata.is_dir() && *location > offset)
                 })
-                .and_then(move |(location, path, metadata)| {
+                .try_filter_map(move |(location, path, metadata)| {
                     let this = this.clone();
                     async move {
                         let metadata = if metadata.last_modified().is_some() {
                             metadata
                         } else {
-                            this.inner
-                                .stat(&path)
-                                .await
-                                .map_err(|err| format_object_store_error(err, &path))?
+                            match this.inner.stat(&path).await {
+                                Ok(metadata) => metadata,
+                                // Replica lag or concurrent deletion can hide the
+                                // entry between listing and the follow-up stat.
+                                Err(err) if err.kind() == ErrorKind::NotFound => return Ok(None),
+                                Err(err) => return Err(format_object_store_error(err, &path)),
+                            }
                         };
-                        Ok(format_object_meta(location, &metadata))
+                        Ok(Some(format_object_meta(location, &metadata)))
                     }
                 });
 
@@ -1101,13 +1104,13 @@ impl ObjectStore for OpendalStore {
             } else if meta.last_modified().is_some() {
                 objects.push(format_object_meta(entry.path(), meta));
             } else {
-                let meta = self
-                    .inner
-                    .stat(entry.path())
-                    .into_send()
-                    .await
-                    .map_err(|err| format_object_store_error(err, entry.path()))?;
-                objects.push(format_object_meta(entry.path(), &meta));
+                match self.inner.stat(entry.path()).into_send().await {
+                    Ok(meta) => objects.push(format_object_meta(entry.path(), &meta)),
+                    // Replica lag or concurrent deletion can hide the entry
+                    // between listing and the follow-up stat.
+                    Err(err) if err.kind() == ErrorKind::NotFound => {}
+                    Err(err) => return Err(format_object_store_error(err, entry.path())),
+                }
             }
         }
 
@@ -2928,6 +2931,106 @@ mod tests {
         }
     }
 
+    #[tokio::test]
+    async fn test_list_with_offset_and_delimiter_skip_not_found_follow_up_stat() {
+        let op = Operator::new(services::Memory::default()).unwrap().layer(
+            stat_counter::StatCounterLayer::new(Arc::new(std::sync::atomic::AtomicUsize::new(0)))
+                .with_delete_before_stat("data/b"),
+        );
+        let store = OpendalStore::new(op);
+        let prefix = Path::from("data");
+        let expected = vec![Path::from("data/a"), Path::from("data/c")];
+
+        for path in ["data/a", "data/b", "data/c"] {
+            store
+                .put(&Path::from(path), Bytes::from_static(b"data").into())
+                .await
+                .unwrap();
+        }
+
+        // Plain list does not stat entries, so it keeps all of them.
+        let mut listed: Vec<_> = store
+            .list(Some(&prefix))
+            .map_ok(|meta| meta.location)
+            .try_collect()
+            .await
+            .unwrap();
+        listed.sort();
+        assert_eq!(
+            listed,
+            vec![
+                Path::from("data/a"),
+                Path::from("data/b"),
+                Path::from("data/c"),
+            ]
+        );
+
+        // The first follow-up stat deletes `data/b` before statting it.
+        let mut locations: Vec<_> = store
+            .list_with_offset(Some(&prefix), &Path::from("data/0"))
+            .map_ok(|meta| meta.location)
+            .try_collect()
+            .await
+            .unwrap();
+        locations.sort();
+        assert_eq!(locations, expected);
+
+        store
+            .put(&Path::from("data/b"), Bytes::from_static(b"data").into())
+            .await
+            .unwrap();
+        let result = store.list_with_delimiter(Some(&prefix)).await.unwrap();
+        let mut locations: Vec<_> = result
+            .objects
+            .into_iter()
+            .map(|meta| meta.location)
+            .collect();
+        locations.sort();
+        assert_eq!(locations, expected);
+    }
+
+    #[tokio::test]
+    async fn test_list_with_offset_and_delimiter_propagate_follow_up_stat_errors() {
+        let store = OpendalStore::new(
+            Operator::new(services::Memory::default()).unwrap().layer(
+                stat_counter::StatCounterLayer::new(Arc::new(std::sync::atomic::AtomicUsize::new(
+                    0,
+                )))
+                .with_stat_error("data/b", ErrorKind::PermissionDenied),
+            ),
+        );
+        let prefix = Path::from("data");
+
+        for path in ["data/a", "data/b", "data/c"] {
+            store
+                .put(&Path::from(path), Bytes::from_static(b"data").into())
+                .await
+                .unwrap();
+        }
+
+        let err = store
+            .list_with_offset(Some(&prefix), &Path::from("data/0"))
+            .try_collect::<Vec<_>>()
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(
+                err,
+                object_store::Error::PermissionDenied { ref path, .. } if path == "data/b"
+            ),
+            "unexpected error: {err:?}"
+        );
+
+        let err = store.list_with_delimiter(Some(&prefix)).await.unwrap_err();
+        assert!(
+            matches!(
+                err,
+                object_store::Error::PermissionDenied { ref path, .. } if path == "data/b"
+            ),
+            "unexpected error: {err:?}"
+        );
+    }
+
     /// Custom layer that counts stat operations and optionally records read ranges.
     mod stat_counter {
         use super::*;
@@ -2938,6 +3041,8 @@ mod tests {
         pub struct StatCounterLayer {
             count: Arc<AtomicUsize>,
             read_ranges: Option<Arc<StdMutex<Vec<BytesRange>>>>,
+            delete_before_stat: Option<&'static str>,
+            stat_error: Option<(&'static str, ErrorKind)>,
         }
 
         impl StatCounterLayer {
@@ -2945,11 +3050,23 @@ mod tests {
                 Self {
                     count,
                     read_ranges: None,
+                    delete_before_stat: None,
+                    stat_error: None,
                 }
             }
 
             pub fn with_read_ranges(mut self, read_ranges: Arc<StdMutex<Vec<BytesRange>>>) -> Self {
                 self.read_ranges = Some(read_ranges);
+                self
+            }
+
+            pub fn with_delete_before_stat(mut self, path: &'static str) -> Self {
+                self.delete_before_stat = Some(path);
+                self
+            }
+
+            pub fn with_stat_error(mut self, path: &'static str, kind: ErrorKind) -> Self {
+                self.stat_error = Some((path, kind));
                 self
             }
         }
@@ -2960,6 +3077,8 @@ mod tests {
                     srv,
                     count: self.count.clone(),
                     read_ranges: self.read_ranges.clone(),
+                    delete_before_stat: self.delete_before_stat,
+                    stat_error: self.stat_error,
                 })
             }
         }
@@ -2969,6 +3088,8 @@ mod tests {
             srv: opendal::raw::Servicer,
             count: Arc<AtomicUsize>,
             read_ranges: Option<Arc<StdMutex<Vec<BytesRange>>>>,
+            delete_before_stat: Option<&'static str>,
+            stat_error: Option<(&'static str, ErrorKind)>,
         }
 
         struct ReadCounter {
@@ -3032,6 +3153,16 @@ mod tests {
                 args: opendal::raw::OpStat,
             ) -> opendal::Result<opendal::raw::RpStat> {
                 self.count.fetch_add(1, Ordering::SeqCst);
+                if let Some((error_path, kind)) = self.stat_error
+                    && path == error_path
+                {
+                    return Err(opendal::Error::new(kind, "injected stat error"));
+                }
+                if self.delete_before_stat == Some(path) {
+                    let mut deleter = self.srv.delete(ctx)?;
+                    deleter.delete_dyn(path, Default::default()).await?;
+                    deleter.close_dyn().await?;
+                }
                 self.srv.stat(ctx, path, args).await
             }
 
