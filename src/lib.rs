@@ -177,7 +177,11 @@
 //!     the backend.
 //!   - When list entries omit `last_modified`, `list` uses the Unix epoch.
 //!     `list_with_offset` and `list_with_delimiter` issue an extra `stat` call
-//!     for each returned object whose timestamp is missing.
+//!     for each returned object whose timestamp is missing. If that follow-up
+//!     `stat` returns `NotFound`, the entry is omitted, so a successful listing
+//!     can temporarily omit objects because of replica lag or concurrent
+//!     deletion. Other `stat` errors are returned, and plain `list` does not
+//!     issue the extra `stat` call.
 //!   - Listing order is backend-defined and not guaranteed to be sorted.
 //! - **Optional `object_store` traits, error mapping, and `new_amazon_s3`**:
 //!   - [`OpendalStore`] does not implement [`object_store::multipart::MultipartStore`],

@@ -250,7 +250,11 @@ implementations (such as `InMemory`, `LocalFileSystem`, `AmazonS3`,
     `object_store::path::Path` order, scanning entries before `offset`.
   - When a backend omits `last_modified` in list responses, `list` uses the
     Unix epoch. `list_with_offset` and `list_with_delimiter` issue an additional
-    `stat` call for each returned object whose timestamp is missing.
+    `stat` call for each returned object whose timestamp is missing. If that
+    follow-up `stat` returns `NotFound`, the entry is omitted, so a successful
+    listing can temporarily omit objects because of replica lag or concurrent
+    deletion. Other `stat` errors are returned, and plain `list` does not issue
+    the extra `stat` call.
   - Listing order follows the underlying backend and is not guaranteed to be
     sorted.
 - **Optional `object_store` traits, error mapping, and `new_amazon_s3`**:
