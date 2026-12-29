@@ -40,20 +40,25 @@ use std::sync::Arc;
 
 use bytes::Bytes;
 use object_store::path::Path;
-use object_store::ObjectStoreExt;
+use object_store::{ObjectStore, ObjectStoreExt, PutMode};
 use object_store_opendal::OpendalStore;
 use opendal::Operator;
 use opendal::services::S3;
 
 #[tokio::main]
-async fn main() {
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let bucket = std::env::var("EXAMPLE_BUCKET")
+        .expect("set EXAMPLE_BUCKET to an existing bucket you control");
+    let region = std::env::var("EXAMPLE_REGION")
+        .expect("set EXAMPLE_REGION to the bucket's region");
+
     // Credentials are loaded from the standard AWS environment or profile chain.
     let builder = S3::default()
-        .bucket("example-bucket")
-        .region("us-east-1");
+        .bucket(&bucket)
+        .region(&region);
 
     // Create a new operator
-    let operator = Operator::new(builder).unwrap();
+    let operator = Operator::new(builder)?;
 
     // Create a new object store
     let object_store = Arc::new(OpendalStore::new(operator));
@@ -61,19 +66,32 @@ async fn main() {
     let path = Path::from("data/nested/test.txt");
     let bytes = Bytes::from_static(b"hello, world! I am nested.");
 
-    object_store.put(&path, bytes.clone().into()).await.unwrap();
+    // Fail instead of overwriting an existing object, and stop before reading.
+    object_store
+        .put_opts(&path, bytes.clone().into(), PutMode::Create.into())
+        .await?;
 
     let content = object_store
         .get(&path)
-        .await
-        .unwrap()
+        .await?
         .bytes()
-        .await
-        .unwrap();
+        .await?;
 
     assert_eq!(content, bytes);
+    Ok(())
 }
 ```
+
+Set `EXAMPLE_BUCKET` to an existing bucket you control and
+`EXAMPLE_REGION` to that bucket's region. Credentials are loaded from the
+standard AWS environment or profile chain, and the example uses the default
+AWS S3 endpoint.
+
+The example creates `data/nested/test.txt` with `PutMode::Create`, which
+succeeds only when the object does not already exist. If the object already
+exists, the write returns an error and the example exits before reading, so
+existing data is neither overwritten nor deleted. The example also does not
+clean up the object it creates.
 
 ### Path resolution
 
