@@ -139,6 +139,7 @@ the registered builder:
 opendal = { version = "0.60", default-features = false, features = [
     "executors-tokio",
     "http-transport-reqwest",
+    "reqsign-rustcrypto",
     "services-s3",
 ] }
 ```
