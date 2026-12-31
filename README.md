@@ -128,13 +128,26 @@ let operator = Operator::from_uri(format!("s3://{bucket}/prefix?region={region}"
 let object_store = OpendalStore::new(operator);
 ```
 
-If `auto-register-services` is disabled, register the `S3` builder explicitly
-before loading a URI:
+If `auto-register-services` is disabled, enable `http-transport-reqwest` (and
+`executors-tokio` for Tokio applications) alongside `services-s3`, then call
+`opendal::install_default()` before loading a URI. This installs the enabled
+process-wide HTTP transport and executor defaults and initializes the enabled
+services. The explicit `S3` registration below is optional and still replaces
+the registered builder:
+
+```toml
+opendal = { version = "0.60", default-features = false, features = [
+    "executors-tokio",
+    "http-transport-reqwest",
+    "services-s3",
+] }
+```
 
 ```rust
 use opendal::services::S3;
 use opendal::{Operator, OperatorRegistry};
 
+opendal::install_default();
 OperatorRegistry::get().register::<S3>("s3");
 let operator = Operator::from_uri("s3://example-bucket/prefix?region=us-east-1")?;
 ```
