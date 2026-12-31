@@ -69,6 +69,55 @@ jobs:
       - name: Test
         run: cargo test --all-features
 
+      - name: Verify package
+        if: matrix.toolchain == 'stable'
+        run: |
+          set -euo pipefail
+          dangling="$(find . -path ./.git -prune -o -xtype l -print)"
+          if [ -n "$dangling" ]; then
+            printf 'dangling symlinks found:\n%s\n' "$dangling" >&2
+            exit 1
+          fi
+          cargo package --locked
+          python3 - <<'PY'
+          import pathlib
+          import posixpath
+          import sys
+          import tarfile
+
+          archives = sorted(pathlib.Path("target/package").glob("*.crate"))
+          if not archives:
+              sys.exit("no crate archives found in target/package")
+          for archive in archives:
+              with tarfile.open(archive, "r:gz") as tar:
+                  members = {member.name: member for member in tar.getmembers()}
+                  roots = {name.split("/", 1)[0] for name in members if "/" in name}
+                  if len(roots) != 1:
+                      sys.exit(f"{archive}: expected one package root, found {sorted(roots)}")
+                  root = roots.pop()
+                  for required in ("LICENSE", "NOTICE"):
+                      member = members.get(f"{root}/{required}")
+                      if member is None or not member.isfile() or member.size == 0:
+                          sys.exit(f"{archive}: missing regular file {required}")
+                  for name, member in members.items():
+                      if member.issym():
+                          target = member.linkname
+                          if target.startswith("/"):
+                              resolved = None
+                          else:
+                              resolved = posixpath.normpath(
+                                  posixpath.join(posixpath.dirname(name), target)
+                              )
+                          if (
+                              resolved is None
+                              or resolved.startswith("../")
+                              or resolved not in members
+                          ):
+                              sys.exit(f"{archive}: dangling symlink {name} -> {target}")
+                      elif member.islnk() and member.linkname not in members:
+                          sys.exit(f"{archive}: dangling hard link {name} -> {member.linkname}")
+          PY
+
       - name: Check docs
         if: matrix.toolchain == 'stable'
         env:

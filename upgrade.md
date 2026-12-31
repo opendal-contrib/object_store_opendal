@@ -1,11 +1,11 @@
-# Unreleased
+# Upgrade to v0.61
 
 ## Upgrade OpenDAL to v0.60
 
-When upgrading to an `object_store_opendal` release built on OpenDAL 0.60,
-update your direct `opendal` dependency to `0.60` so both crates use the same
-`Operator` type. The integration continues to implement the `object_store`
-0.14 API and requires `object_store` 0.14.2 or later in that series.
+`object_store_opendal` 0.61 uses `opendal` 0.60 while continuing to implement
+the `object_store` 0.14 API. Update your direct `opendal` dependency to `0.60`
+so both crates use the same `Operator` type and require `object_store` 0.14.2
+or later in that series.
 
 ## Throttled range reads
 
