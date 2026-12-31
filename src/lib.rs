@@ -18,17 +18,20 @@
 //! `object_store_opendal` is an [`object_store`](https://crates.io/crates/object_store)
 //! implementation using [Apache OpenDAL™](https://opendal.apache.org/).
 //!
-//! This crate is a community-supported integration maintained under
-//! `opendal-contrib`. It is developed and released independently outside the
-//! Apache Software Foundation (ASF) release process. Apache OpenDAL, OpenDAL,
-//! and Apache are trademarks of the Apache Software Foundation.
+//! This crate originated in the Apache OpenDAL repository and is now
+//! independently developed and released by the opendal-contrib community,
+//! outside the Apache Software Foundation (ASF). It is community-maintained
+//! outside the ASF and is not an ASF release. The Apache OpenDAL PMC does not
+//! maintain, audit, endorse, provide user support, or handle security/CVE
+//! reports for this project. Apache OpenDAL, OpenDAL, and Apache are trademarks
+//! of the Apache Software Foundation.
 //!
 //! Version 0.61 uses the released `opendal` 0.60 crate. Applications that
 //! construct an `opendal::Operator` should depend on `opendal` 0.60 so both
 //! crates share the same `Operator` type.
 //!
-//! This crate can help you to access 30 more storage services with the same
-//! `object_store` API.
+//! This crate lets you use the storage services supported by OpenDAL through
+//! the same `object_store` API.
 //!
 //! ```no_run
 //! use std::sync::Arc;

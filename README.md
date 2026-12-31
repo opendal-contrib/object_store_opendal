@@ -2,13 +2,27 @@
 
 [![CI](https://github.com/opendal-contrib/object_store_opendal/actions/workflows/ci.yml/badge.svg)](https://github.com/opendal-contrib/object_store_opendal/actions/workflows/ci.yml)
 [![Latest Version](https://img.shields.io/crates/v/object_store_opendal.svg)](https://crates.io/crates/object_store_opendal)
+[![Documentation](https://docs.rs/object_store_opendal/badge.svg)](https://docs.rs/object_store_opendal)
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 
 `object_store_opendal` is an [`object_store`](https://crates.io/crates/object_store) implementation using [Apache OpenDAL™](https://opendal.apache.org/) (community-supported).
 
-> **Note:** This project is maintained by members of the Apache OpenDAL™ community as a community-supported integration under `opendal-contrib`. It is developed and released independently outside the Apache Software Foundation (ASF) release process. Apache OpenDAL, OpenDAL, and Apache are trademarks of the Apache Software Foundation.
+> **Note:** `object_store_opendal` originated in the Apache OpenDAL repository and is now independently developed and released by the opendal-contrib community outside the Apache Software Foundation (ASF). It is community-maintained outside the ASF and is not an ASF release. The Apache OpenDAL PMC does not maintain, audit, endorse, provide user support, or handle security/CVE reports for this project. Apache OpenDAL, OpenDAL, and Apache are trademarks of the Apache Software Foundation.
 
-This crate can help you to access 30 more storage services with the same `object_store` API.
+This crate lets you use the storage services supported by OpenDAL through the same `object_store` API.
+
+## Compatibility
+
+Each row lists a published `object_store_opendal` version with its compatible dependency lines and MSRV:
+
+| `object_store_opendal` | `opendal` | `object_store` | MSRV |
+| --- | --- | --- | --- |
+| 0.61.0 | 0.60 | 0.14.2+ | 1.95 |
+| 0.60.x | 0.59 | 0.14.1+ | 1.91 |
+| 0.59.0 | 0.58.2 | 0.14.1+ | 1.91 |
+| 0.58.0 | 0.58 | 0.13.1+ | 1.91 |
+
+The `opendal` and `object_store` types must match the versions used elsewhere in the dependency graph. See [upgrade.md](upgrade.md) for migration notes.
 
 ## Useful Links
 
@@ -18,7 +32,7 @@ This crate can help you to access 30 more storage services with the same `object
 
 ## Examples
 
-`object_store_opendal` 0.61 depends on the released [`opendal`](https://crates.io/crates/opendal) 0.60 crate. Applications that construct an `opendal::Operator` should depend on `opendal` 0.60 so both crates share the same `Operator` type.
+`object_store_opendal` 0.61 depends on the released [`opendal`](https://crates.io/crates/opendal) 0.60 crate. In OpenDAL 0.60, services are provided by split service crates and re-exported by the `opendal` facade when the matching `services-*` feature is enabled (for example, `services-s3` provides `opendal::services::S3`). Applications that construct an `opendal::Operator` should depend on `opendal` 0.60 so both crates share the same `Operator` type.
 
 ### 1. using `object_store` API to access S3
 
@@ -92,6 +106,56 @@ succeeds only when the object does not already exist. If the object already
 exists, the write returns an error and the example exits before reading, so
 existing data is neither overwritten nor deleted. The example also does not
 clean up the object it creates.
+
+### Build the operator from a URI
+
+The `opendal` 0.60 facade registers the services enabled by its `services-*`
+features in the process-wide `OperatorRegistry` when the default
+`auto-register-services` feature is enabled. With the dependencies above
+(`services-s3`), the S3 operator can also be created through the registered
+`s3` scheme:
+
+```rust
+use object_store_opendal::OpendalStore;
+use opendal::Operator;
+
+let bucket = std::env::var("EXAMPLE_BUCKET")
+    .expect("set EXAMPLE_BUCKET to an existing bucket you control");
+let region = std::env::var("EXAMPLE_REGION")
+    .expect("set EXAMPLE_REGION to the bucket's region");
+
+let operator = Operator::from_uri(format!("s3://{bucket}/prefix?region={region}"))?;
+let object_store = OpendalStore::new(operator);
+```
+
+If `auto-register-services` is disabled, enable `http-transport-reqwest` (and
+`executors-tokio` for Tokio applications) alongside `services-s3`, then call
+`opendal::install_default()` before loading a URI. This installs the enabled
+process-wide HTTP transport and executor defaults and initializes the enabled
+services. The explicit `S3` registration below is optional and still replaces
+the registered builder:
+
+```toml
+opendal = { version = "0.60", default-features = false, features = [
+    "executors-tokio",
+    "http-transport-reqwest",
+    "services-s3",
+] }
+```
+
+```rust
+use opendal::services::S3;
+use opendal::{Operator, OperatorRegistry};
+
+opendal::install_default();
+OperatorRegistry::get().register::<S3>("s3");
+let operator = Operator::from_uri("s3://example-bucket/prefix?region=us-east-1")?;
+```
+
+`object_store_opendal` does not register an OpenDAL URI scheme.
+`ObjectStoreBuilder` wraps an existing `object_store` value and is built
+directly with `Operator::new(ObjectStoreBuilder::new(store))`; it cannot be
+constructed from a URI.
 
 ### Path resolution
 
